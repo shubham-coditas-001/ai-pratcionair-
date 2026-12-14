@@ -1,0 +1,176 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  HOST
+  GUARD
+}
+
+enum VisitStatus {
+  WALK_IN_PENDING
+  EXPECTED
+  CHECKED_IN
+  CHECKED_OUT
+  NO_SHOW
+  CANCELLED
+}
+
+enum BadgeStatus {
+  AVAILABLE
+  ISSUED
+  LOST
+}
+
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+  RELEASED
+}
+
+model User {
+  id            String         @id @default(uuid())
+  name          String
+  email         String         @unique
+  phone         String?
+  role          Role
+  passwordHash  String
+  isActive      Boolean        @default(true)
+  createdAt     DateTime       @default(now()) @db.Timestamptz
+  updatedAt     DateTime       @updatedAt @db.Timestamptz
+  hostedVisits  Visit[]        @relation("VisitHost")
+  approvedVisits Visit[]       @relation("VisitApprover")
+  bookings      Booking[]
+  notifications Notification[]
+  refreshTokens RefreshToken[]
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz
+  revokedAt DateTime? @db.Timestamptz
+  createdAt DateTime  @default(now()) @db.Timestamptz
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Visitor {
+  id          String   @id @default(uuid())
+  name        String
+  phone       String
+  email       String?
+  idType      String?
+  idNumberEnc String?
+  idLast4     String?
+  photoUrl    String?
+  createdAt   DateTime @default(now()) @db.Timestamptz
+  updatedAt   DateTime @updatedAt @db.Timestamptz
+  visits      Visit[]
+
+  @@index([phone])
+}
+
+model Visit {
+  id                   String      @id @default(uuid())
+  code                 String      @unique
+  visitorId            String
+  hostId               String
+  purpose              String
+  scheduledStart       DateTime    @db.Timestamptz
+  scheduledEnd         DateTime    @db.Timestamptz
+  status               VisitStatus @default(EXPECTED)
+  badgeId              String?
+  badgeReturned        Boolean?
+  checkInAt            DateTime?   @db.Timestamptz
+  checkOutAt           DateTime?   @db.Timestamptz
+  interviewCompletedAt DateTime?   @db.Timestamptz
+  overstayAlertedAt    DateTime?   @db.Timestamptz
+  qrToken              String      @unique
+  isWalkIn             Boolean     @default(false)
+  approvedById         String?
+  createdAt            DateTime    @default(now()) @db.Timestamptz
+  updatedAt            DateTime    @updatedAt @db.Timestamptz
+  visitor              Visitor     @relation(fields: [visitorId], references: [id])
+  host                 User        @relation("VisitHost", fields: [hostId], references: [id])
+  approvedBy           User?       @relation("VisitApprover", fields: [approvedById], references: [id])
+  badge                Badge?      @relation(fields: [badgeId], references: [id])
+  bookings             Booking[]
+
+  @@index([scheduledStart, status])
+  @@index([hostId])
+}
+
+model Badge {
+  id        String      @id @default(uuid())
+  number    String      @unique
+  status    BadgeStatus @default(AVAILABLE)
+  createdAt DateTime    @default(now()) @db.Timestamptz
+  updatedAt DateTime    @updatedAt @db.Timestamptz
+  visits    Visit[]
+}
+
+model Room {
+  id        String    @id @default(uuid())
+  name      String    @unique
+  floor     String
+  capacity  Int
+  amenities String[]
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now()) @db.Timestamptz
+  updatedAt DateTime  @updatedAt @db.Timestamptz
+  bookings  Booking[]
+}
+
+model Booking {
+  id          String        @id @default(uuid())
+  roomId      String
+  organizerId String
+  title       String
+  start       DateTime      @db.Timestamptz
+  end         DateTime      @db.Timestamptz
+  attendees   String[]
+  visitId     String?
+  status      BookingStatus @default(CONFIRMED)
+  remindedAt  DateTime?     @db.Timestamptz
+  createdAt   DateTime      @default(now()) @db.Timestamptz
+  updatedAt   DateTime      @updatedAt @db.Timestamptz
+  room        Room          @relation(fields: [roomId], references: [id])
+  organizer   User          @relation(fields: [organizerId], references: [id])
+  visit       Visit?        @relation(fields: [visitId], references: [id])
+
+  @@index([roomId, start])
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  type      String
+  title     String
+  body      String
+  link      String?
+  readAt    DateTime? @db.Timestamptz
+  createdAt DateTime  @default(now()) @db.Timestamptz
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  actorId   String?
+  action    String
+  entity    String
+  entityId  String
+  diff      Json?
+  ip        String?
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  @@index([entity, entityId])
+}
